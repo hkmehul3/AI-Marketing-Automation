@@ -1,0 +1,128 @@
+{
+    "name": "02 - Customer Feedback Summarizer (Daily Digest)",
+    "flow": [
+        {
+            "id": 1,
+            "module": "google-sheets:filterRows",
+            "version": 2,
+            "parameters": {
+                "mode": "select",
+                "limit": 100,
+                "sheetId": "Feedback Inbox",
+                "includesHeaders": true,
+                "filter": [
+                    [
+                        {
+                            "a": "Processed",
+                            "b": "",
+                            "o": "text:equal"
+                        }
+                    ]
+                ]
+            },
+            "mapper": {},
+            "metadata": {
+                "designer": { "x": 0, "y": 0 },
+                "notes": "Runs on a daily schedule (set scenario schedule to e.g. 08:00). Pulls unprocessed feedback rows. Columns: A=Date, B=Source (survey/review/support), C=Feedback text, D=Processed. Works with feedback landing here from Typeform, Google Forms, Zendesk, etc."
+            }
+        },
+        {
+            "id": 2,
+            "module": "util:TextAggregator",
+            "version": 1,
+            "parameters": {
+                "rowSeparator": "other",
+                "otherRowSeparator": "\n---\n",
+                "feeder": 1
+            },
+            "mapper": {
+                "value": "[{{1.`1`}}] {{1.`2`}}"
+            },
+            "metadata": {
+                "designer": { "x": 300, "y": 0 },
+                "notes": "Aggregates all feedback items into a single text block so the AI call runs once per day, not once per item (keeps operations and token cost low)."
+            }
+        },
+        {
+            "id": 3,
+            "module": "openai-gpt-3:CreateCompletion",
+            "version": 1,
+            "parameters": {},
+            "mapper": {
+                "model": "gpt-4.1",
+                "select": "chat",
+                "max_tokens": "1500",
+                "temperature": "0.3",
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": "You are a customer insights analyst. Analyze the batch of customer feedback below. Return a report with exactly these sections:\n1. OVERALL SENTIMENT - one line: Positive / Mixed / Negative, with % breakdown.\n2. TOP 3 THEMES - each with a one-sentence description and 1 representative quote.\n3. URGENT ISSUES - anything mentioning bugs, refunds, cancellations, or legal risk. Say 'None' if none.\n4. RECOMMENDED ACTIONS - 3 specific, prioritized actions for the marketing/product team.\nBe concrete. Do not invent feedback that is not in the input."
+                    },
+                    {
+                        "role": "user",
+                        "content": "Feedback batch ({{1.__IMTAGGLENGTH__}} items, each prefixed with its source):\n\n{{2.text}}"
+                    }
+                ]
+            },
+            "metadata": {
+                "designer": { "x": 600, "y": 0 },
+                "notes": "Low temperature (0.3) for factual analysis. Swap for Gemini 2.5 Flash to cut cost on high-volume days."
+            }
+        },
+        {
+            "id": 4,
+            "module": "google-sheets:addRow",
+            "version": 2,
+            "parameters": {
+                "mode": "select",
+                "sheetId": "Daily Summaries",
+                "includesHeaders": true,
+                "insertDataOption": "INSERT_ROWS",
+                "valueInputOption": "USER_ENTERED"
+            },
+            "mapper": {
+                "values": {
+                    "0": "{{formatDate(now; \"YYYY-MM-DD\")}}",
+                    "1": "{{1.__IMTAGGLENGTH__}}",
+                    "2": "{{3.result}}"
+                }
+            },
+            "metadata": {
+                "designer": { "x": 900, "y": 0 },
+                "notes": "Archives each daily summary for trend tracking (Date, Item count, Summary)."
+            }
+        },
+        {
+            "id": 5,
+            "module": "email:ActionSendEmail",
+            "version": 7,
+            "parameters": {},
+            "mapper": {
+                "to": ["marketing-team@yourcompany.com"],
+                "subject": "Daily Customer Feedback Digest - {{formatDate(now; \"MMM D\")}} ({{1.__IMTAGGLENGTH__}} items)",
+                "contentType": "text",
+                "text": "{{3.result}}\n\n--\nGenerated automatically by Make.com + GPT-4.1. Raw feedback: see the Feedback Inbox sheet."
+            },
+            "metadata": {
+                "designer": { "x": 1200, "y": 0 },
+                "notes": "Sends the digest to the team. Replace with Slack CreateMessage if the team lives in Slack."
+            }
+        }
+    ],
+    "metadata": {
+        "instant": false,
+        "version": 1,
+        "scenario": {
+            "roundtrips": 1,
+            "maxErrors": 3,
+            "autoCommit": true,
+            "autoCommitTriggerLast": true,
+            "sequential": false,
+            "confidential": false,
+            "dataloss": false,
+            "dlq": false
+        },
+        "designer": { "orphans": [] },
+        "zone": "eu1.make.com"
+    }
+}

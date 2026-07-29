@@ -1,0 +1,104 @@
+{
+    "name": "03 - Campaign Email Drafter",
+    "flow": [
+        {
+            "id": 1,
+            "module": "gateway:CustomWebHook",
+            "version": 1,
+            "parameters": {
+                "hook": null,
+                "maxResults": 1
+            },
+            "mapper": {},
+            "metadata": {
+                "designer": { "x": 0, "y": 0 },
+                "notes": "Trigger: webhook receiving a campaign brief (from a form, Airtable button, or manual POST). Expected JSON body: {\"campaign_name\", \"goal\", \"audience_segment\", \"offer\", \"key_points\", \"tone\", \"deadline\"}. Alternatively replace with a Google Sheets watchRows trigger on a 'Campaign Briefs' sheet."
+            }
+        },
+        {
+            "id": 2,
+            "module": "openai-gpt-3:CreateCompletion",
+            "version": 1,
+            "parameters": {},
+            "mapper": {
+                "model": "gpt-4.1",
+                "select": "chat",
+                "max_tokens": "1800",
+                "temperature": "0.7",
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": "You are an email marketing specialist who writes high-converting campaign emails. Rules: subject lines under 50 characters; preview text under 90 characters; one clear CTA repeated max twice; scannable body (short paragraphs, no walls of text); no spam-trigger words (FREE!!!, act now, guaranteed). Return ONLY valid JSON: {\"subject_lines\": [3 options], \"preview_text\": \"...\", \"body_html\": \"complete email body in simple HTML\", \"ab_test_note\": \"which subject to A/B test and why\"}."
+                    },
+                    {
+                        "role": "user",
+                        "content": "Campaign: {{1.campaign_name}}\nGoal: {{1.goal}}\nAudience segment: {{1.audience_segment}}\nOffer: {{1.offer}}\nKey points: {{1.key_points}}\nTone: {{1.tone}}\n\nDraft the campaign email as JSON."
+                    }
+                ]
+            },
+            "metadata": {
+                "designer": { "x": 300, "y": 0 },
+                "notes": "Generates 3 subject line options, preview text, HTML body, and an A/B testing recommendation in a single call."
+            }
+        },
+        {
+            "id": 3,
+            "module": "json:ParseJSON",
+            "version": 1,
+            "parameters": { "type": "" },
+            "mapper": {
+                "json": "{{2.result}}"
+            },
+            "metadata": {
+                "designer": { "x": 600, "y": 0 },
+                "notes": "Parses model output into mappable fields."
+            }
+        },
+        {
+            "id": 4,
+            "module": "google-email:createDraft",
+            "version": 2,
+            "parameters": {},
+            "mapper": {
+                "to": ["review@yourcompany.com"],
+                "subject": "[DRAFT - {{1.campaign_name}}] {{first(3.subject_lines)}}",
+                "contentType": "html",
+                "html": "{{3.body_html}}<hr><p><b>Alt subject lines:</b> {{join(3.subject_lines; \" | \")}}</p><p><b>Preview text:</b> {{3.preview_text}}</p><p><b>A/B note:</b> {{3.ab_test_note}}</p>"
+            },
+            "metadata": {
+                "designer": { "x": 900, "y": 0 },
+                "notes": "Creates a Gmail DRAFT - never auto-sends. The marketer reviews, edits, and pushes to the ESP (Mailchimp/Klaviyo/HubSpot). Replace with a Mailchimp 'Create Campaign' module to draft directly in your ESP."
+            }
+        },
+        {
+            "id": 5,
+            "module": "slack:CreateMessage",
+            "version": 4,
+            "parameters": {},
+            "mapper": {
+                "channel": "#marketing",
+                "text": ":email: Campaign email drafted: *{{1.campaign_name}}*\nSubject options: {{join(3.subject_lines; \" | \")}}\nDraft is in the shared Gmail - review before {{1.deadline}}."
+            },
+            "metadata": {
+                "designer": { "x": 1200, "y": 0 },
+                "notes": "Notifies the team that a draft is ready for review."
+            }
+        }
+    ],
+    "metadata": {
+        "instant": true,
+        "version": 1,
+        "scenario": {
+            "roundtrips": 1,
+            "maxErrors": 3,
+            "autoCommit": true,
+            "autoCommitTriggerLast": true,
+            "sequential": false,
+            "confidential": false,
+            "dataloss": false,
+            "dlq": false
+        },
+        "designer": { "orphans": [] },
+        "zone": "eu1.make.com"
+    }
+}

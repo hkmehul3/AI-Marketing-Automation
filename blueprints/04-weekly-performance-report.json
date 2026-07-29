@@ -1,0 +1,120 @@
+{
+    "name": "04 - Weekly Performance Report (Mondays 08:00)",
+    "flow": [
+        {
+            "id": 1,
+            "module": "google-sheets:filterRows",
+            "version": 2,
+            "parameters": {
+                "mode": "select",
+                "limit": 50,
+                "sheetId": "Weekly Metrics",
+                "includesHeaders": true,
+                "filter": [
+                    [
+                        {
+                            "a": "Week",
+                            "b": "{{formatDate(addDays(now; -7); \"YYYY-[W]WW\")}}",
+                            "o": "text:equal"
+                        }
+                    ]
+                ]
+            },
+            "mapper": {},
+            "metadata": {
+                "designer": { "x": 0, "y": 0 },
+                "notes": "Schedule the scenario for Mondays 08:00. Pulls last week's rows from a 'Weekly Metrics' sheet fed by your channels (GA4, Meta Ads, Google Ads, Mailchimp exports or their Make modules). Columns: A=Week, B=Channel, C=Spend, D=Impressions, E=Clicks, F=Conversions, G=Revenue."
+            }
+        },
+        {
+            "id": 2,
+            "module": "util:TextAggregator",
+            "version": 1,
+            "parameters": {
+                "rowSeparator": "other",
+                "otherRowSeparator": "\n",
+                "feeder": 1
+            },
+            "mapper": {
+                "value": "{{1.`1`}}: spend ${{1.`2`}}, {{1.`3`}} impressions, {{1.`4`}} clicks, {{1.`5`}} conversions, ${{1.`6`}} revenue"
+            },
+            "metadata": {
+                "designer": { "x": 300, "y": 0 },
+                "notes": "Flattens all channel rows into one text block for a single AI call."
+            }
+        },
+        {
+            "id": 3,
+            "module": "openai-gpt-3:CreateCompletion",
+            "version": 1,
+            "parameters": {},
+            "mapper": {
+                "model": "gpt-4.1",
+                "select": "chat",
+                "max_tokens": "2000",
+                "temperature": "0.2",
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": "You are a marketing analyst writing a weekly performance report for stakeholders who have 3 minutes to read it. Structure: 1) TL;DR - 3 bullet executive summary with the single most important number first. 2) CHANNEL BREAKDOWN - per channel: CTR, CVR, CPA, ROAS (calculate from the raw numbers; show your math is consistent). 3) WEEK-OVER-WEEK - notable changes if prior week data is provided, otherwise skip. 4) RECOMMENDATIONS - 2-3 specific budget or creative actions. Use plain language, no jargon without numbers to back it. Never fabricate metrics not derivable from the input."
+                    },
+                    {
+                        "role": "user",
+                        "content": "Reporting week: {{formatDate(addDays(now; -7); \"YYYY-[W]WW\")}}\n\nRaw channel data:\n{{2.text}}\n\nWrite the weekly report."
+                    }
+                ]
+            },
+            "metadata": {
+                "designer": { "x": 600, "y": 0 },
+                "notes": "Temperature 0.2 - reports must be factual. All derived metrics (ROAS, CPA) are computed from provided numbers; spot-check the first few reports before trusting fully."
+            }
+        },
+        {
+            "id": 4,
+            "module": "google-docs:createADocument",
+            "version": 1,
+            "parameters": {},
+            "mapper": {
+                "name": "Marketing Weekly Report - {{formatDate(addDays(now; -7); \"YYYY-[W]WW\")}}",
+                "content": "{{3.result}}",
+                "folderId": ""
+            },
+            "metadata": {
+                "designer": { "x": 900, "y": 0 },
+                "notes": "Archives the report as a Google Doc in a shared 'Weekly Reports' folder (select folder after import)."
+            }
+        },
+        {
+            "id": 5,
+            "module": "email:ActionSendEmail",
+            "version": 7,
+            "parameters": {},
+            "mapper": {
+                "to": ["stakeholders@yourcompany.com"],
+                "subject": "Marketing Weekly Report - week {{formatDate(addDays(now; -7); \"YYYY-[W]WW\")}}",
+                "contentType": "text",
+                "text": "{{3.result}}\n\nFull archive: shared Weekly Reports folder in Drive.\n--\nAuto-generated Mondays 08:00 via Make.com + GPT-4.1."
+            },
+            "metadata": {
+                "designer": { "x": 1200, "y": 0 },
+                "notes": "Emails the report to stakeholders. Add a Slack module in parallel if desired."
+            }
+        }
+    ],
+    "metadata": {
+        "instant": false,
+        "version": 1,
+        "scenario": {
+            "roundtrips": 1,
+            "maxErrors": 3,
+            "autoCommit": true,
+            "autoCommitTriggerLast": true,
+            "sequential": false,
+            "confidential": false,
+            "dataloss": false,
+            "dlq": false
+        },
+        "designer": { "orphans": [] },
+        "zone": "eu1.make.com"
+    }
+}
